@@ -268,6 +268,185 @@ func TestStatusFails(t *testing.T) {
 	}
 }
 
+// --- PR tests ---
+
+func TestPR(t *testing.T) {
+	mock := newMock(
+		mockResult{"feature-x", nil},                          // rev-parse (current branch)
+		mockResult{"", nil},                                   // git push -u origin feature-x
+		mockResult{"https://github.com/user/repo/pull/1", nil}, // gh pr create
+	)
+	g := NewWithRunner(mock)
+
+	err := g.PR("add feature x")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if got := mock.callAt(1); got != "git push -u origin feature-x" {
+		t.Errorf("call 1 = %q, want %q", got, "git push -u origin feature-x")
+	}
+	if got := mock.callAt(2); got != "gh pr create --title add feature x --fill" {
+		t.Errorf("call 2 = %q, want %q", got, "gh pr create --title add feature x --fill")
+	}
+}
+
+func TestPRFromMainFails(t *testing.T) {
+	mock := newMock(
+		mockResult{"main", nil},
+	)
+	g := NewWithRunner(mock)
+
+	err := g.PR("bad idea")
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if !strings.Contains(err.Error(), "can't open a PR from main") {
+		t.Errorf("error = %q, want it to contain \"can't open a PR from main\"", err)
+	}
+}
+
+func TestPRFromMasterFails(t *testing.T) {
+	mock := newMock(
+		mockResult{"master", nil},
+	)
+	g := NewWithRunner(mock)
+
+	err := g.PR("bad idea")
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if !strings.Contains(err.Error(), "can't open a PR from master") {
+		t.Errorf("error = %q, want it to contain \"can't open a PR from master\"", err)
+	}
+}
+
+func TestPRPushFails(t *testing.T) {
+	mock := newMock(
+		mockResult{"feature-x", nil},
+		mockResult{"rejected", fmt.Errorf("exit status 1")},
+	)
+	g := NewWithRunner(mock)
+
+	err := g.PR("title")
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if !strings.Contains(err.Error(), "pushing") {
+		t.Errorf("error = %q, want it to contain 'pushing'", err)
+	}
+}
+
+// --- Undo tests ---
+
+func TestUndo(t *testing.T) {
+	mock := newMock(
+		mockResult{"", nil}, // git reset --soft HEAD~1
+	)
+	g := NewWithRunner(mock)
+
+	err := g.Undo()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if got := mock.callAt(0); got != "git reset --soft HEAD~1" {
+		t.Errorf("call 0 = %q, want %q", got, "git reset --soft HEAD~1")
+	}
+}
+
+func TestUndoFails(t *testing.T) {
+	mock := newMock(
+		mockResult{"fatal: no commits", fmt.Errorf("exit status 1")},
+	)
+	g := NewWithRunner(mock)
+
+	err := g.Undo()
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if !strings.Contains(err.Error(), "undoing commit") {
+		t.Errorf("error = %q, want it to contain 'undoing commit'", err)
+	}
+}
+
+// --- Start tests ---
+
+func TestStart(t *testing.T) {
+	mock := newMock(
+		mockResult{"", nil},  // rev-parse --verify refs/heads/main (exists)
+		mockResult{"", nil},  // git fetch origin main
+		mockResult{"", nil},  // git checkout -b feature origin/main
+	)
+	g := NewWithRunner(mock)
+
+	err := g.Start("feature")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if got := mock.callAt(1); got != "git fetch origin main" {
+		t.Errorf("call 1 = %q, want %q", got, "git fetch origin main")
+	}
+	if got := mock.callAt(2); got != "git checkout -b feature origin/main" {
+		t.Errorf("call 2 = %q, want %q", got, "git checkout -b feature origin/main")
+	}
+}
+
+func TestStartFallsBackToMaster(t *testing.T) {
+	mock := newMock(
+		mockResult{"", fmt.Errorf("exit status 1")}, // rev-parse main fails
+		mockResult{"", nil},                          // rev-parse master succeeds
+		mockResult{"", nil},                          // git fetch origin master
+		mockResult{"", nil},                          // git checkout -b feature origin/master
+	)
+	g := NewWithRunner(mock)
+
+	err := g.Start("feature")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if got := mock.callAt(2); got != "git fetch origin master" {
+		t.Errorf("call 2 = %q, want %q", got, "git fetch origin master")
+	}
+	if got := mock.callAt(3); got != "git checkout -b feature origin/master" {
+		t.Errorf("call 3 = %q, want %q", got, "git checkout -b feature origin/master")
+	}
+}
+
+func TestStartNoDefaultBranch(t *testing.T) {
+	mock := newMock(
+		mockResult{"", fmt.Errorf("exit status 1")}, // main not found
+		mockResult{"", fmt.Errorf("exit status 1")}, // master not found
+	)
+	g := NewWithRunner(mock)
+
+	err := g.Start("feature")
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if !strings.Contains(err.Error(), "could not find main or master") {
+		t.Errorf("error = %q, want it to contain 'could not find main or master'", err)
+	}
+}
+
+func TestStartFetchFails(t *testing.T) {
+	mock := newMock(
+		mockResult{"", nil},                                     // main exists
+		mockResult{"fatal: no remote", fmt.Errorf("exit status 1")}, // fetch fails
+	)
+	g := NewWithRunner(mock)
+
+	err := g.Start("feature")
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if !strings.Contains(err.Error(), "fetching") {
+		t.Errorf("error = %q, want it to contain 'fetching'", err)
+	}
+}
+
 // --- currentBranch tests ---
 
 func TestCurrentBranchFails(t *testing.T) {

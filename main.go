@@ -43,6 +43,32 @@ func main() {
 			fmt.Fprintf(os.Stderr, "error: %s\n", err)
 			os.Exit(1)
 		}
+	case "pr":
+		if len(os.Args) < 3 {
+			fmt.Fprintln(os.Stderr, "error: pr title required")
+			fmt.Fprintln(os.Stderr, "usage: sg pr \"title\"")
+			os.Exit(1)
+		}
+		title := strings.Join(os.Args[2:], " ")
+		if err := g.PR(title); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %s\n", err)
+			os.Exit(1)
+		}
+	case "undo":
+		if err := g.Undo(); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %s\n", err)
+			os.Exit(1)
+		}
+	case "start":
+		if len(os.Args) < 3 {
+			fmt.Fprintln(os.Stderr, "error: branch name required")
+			fmt.Fprintln(os.Stderr, "usage: sg start \"branch-name\"")
+			os.Exit(1)
+		}
+		if err := g.Start(os.Args[2]); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %s\n", err)
+			os.Exit(1)
+		}
 	case "status":
 		if err := g.Status(); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %s\n", err)
@@ -63,5 +89,8 @@ func printUsage() {
 	fmt.Println("  sg push              Push current branch to origin")
 	fmt.Println("  sg pull              Pull current branch from origin")
 	fmt.Println("  sg sync              Pull then push current branch")
+	fmt.Println("  sg pr \"title\"         Push and open a pull request")
+	fmt.Println("  sg undo              Undo last commit, keep changes staged")
+	fmt.Println("  sg start \"name\"      New branch from up-to-date main")
 	fmt.Println("  sg status            Show repo status")
 }

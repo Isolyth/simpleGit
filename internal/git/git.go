@@ -114,6 +114,69 @@ func (g *Git) Status() error {
 	return nil
 }
 
+// PR pushes the current branch and opens a pull request with the given title.
+func (g *Git) PR(title string) error {
+	branch, err := g.currentBranch()
+	if err != nil {
+		return err
+	}
+
+	if branch == "main" || branch == "master" {
+		return fmt.Errorf("can't open a PR from %s", branch)
+	}
+
+	out, err := g.runner.Run("git", "push", "-u", "origin", branch)
+	if err != nil {
+		return fmt.Errorf("pushing: %s\n%s", err, out)
+	}
+
+	out, err = g.runner.Run("gh", "pr", "create", "--title", title, "--fill")
+	if err != nil {
+		return fmt.Errorf("creating pr: %s\n%s", err, out)
+	}
+
+	fmt.Println(out)
+	return nil
+}
+
+// Undo resets the last commit but keeps the changes staged.
+func (g *Git) Undo() error {
+	out, err := g.runner.Run("git", "reset", "--soft", "HEAD~1")
+	if err != nil {
+		return fmt.Errorf("undoing commit: %s\n%s", err, out)
+	}
+
+	fmt.Println("undid last commit, changes are staged")
+	return nil
+}
+
+// Start creates a new branch from up-to-date main (or master).
+func (g *Git) Start(name string) error {
+	// Figure out if the default branch is main or master
+	defaultBranch := "main"
+	_, err := g.runner.Run("git", "rev-parse", "--verify", "refs/heads/main")
+	if err != nil {
+		_, err2 := g.runner.Run("git", "rev-parse", "--verify", "refs/heads/master")
+		if err2 != nil {
+			return fmt.Errorf("could not find main or master branch")
+		}
+		defaultBranch = "master"
+	}
+
+	out, err := g.runner.Run("git", "fetch", "origin", defaultBranch)
+	if err != nil {
+		return fmt.Errorf("fetching: %s\n%s", err, out)
+	}
+
+	out, err = g.runner.Run("git", "checkout", "-b", name, "origin/"+defaultBranch)
+	if err != nil {
+		return fmt.Errorf("creating branch: %s\n%s", err, out)
+	}
+
+	fmt.Printf("started branch %s from %s\n", name, defaultBranch)
+	return nil
+}
+
 func (g *Git) currentBranch() (string, error) {
 	out, err := g.runner.Run("git", "rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
