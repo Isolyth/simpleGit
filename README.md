@@ -1,7 +1,7 @@
 # sg
 
 ```bash
-go install github.com/Isolyth/simpleGit@latest
+go install github.com/Eriskii/simpleGit@latest
 ```
 
 ```
